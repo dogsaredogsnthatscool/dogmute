@@ -1,6 +1,9 @@
 # Installs dist\DogMute-Setup.exe silently, runs it like a sign-in start would, checks the installed app works
 # (page, engine restart, the sound helper hearing this PC), then uninstalls. The GitHub workflow runs it.
 $ErrorActionPreference = "Stop"
+# This runner is elevated, so Hugging Face would link its model files; a normal PC can't make links and gets plain
+# copies instead. Test what people get.
+$env:HF_HUB_DISABLE_SYMLINKS = "1"
 $app = "$env:LOCALAPPDATA\Programs\DogMute"
 $api = "http://127.0.0.1:8853/api"
 function Wait-For($what, $secs, [scriptblock]$ok) {
