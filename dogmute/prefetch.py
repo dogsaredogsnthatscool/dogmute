@@ -1,5 +1,6 @@
-"""Download the models ahead of the first call (the installer runs this): the speech model that fits this machine and
-the voice-matching model. python -m dogmute.prefetch [--cpu]"""
+"""Download the models ahead of the first call: the speech model that fits this machine and the voice-matching model.
+install.sh runs this on Linux and macOS; the Windows and Mac apps download them at their first start instead.
+python -m dogmute.prefetch [--cpu]"""
 import sys
 
 from .stt import MLX_REPOS, apple_gpu

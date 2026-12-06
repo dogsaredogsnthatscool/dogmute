@@ -32,6 +32,29 @@ try {
     Write-Host "ok: tray + engine running"
     Wait-For "speech model loaded" 900 { param($s) $s.stt -like "ready*" } | Out-Null
 
+    # the speech model's file gone bad: DogMute has to get over it on its own, and say what it did in its log.
+    # Cut off (a broken download): it downloads the model again. Held by another program (antivirus does this, and
+    # ctranslate2 then says "Unable to open file 'model.bin'"): it keeps a copy in its own folder.
+    $log = "$env:LOCALAPPDATA\DogMute\dogmute.log"
+    $bin = (Get-ChildItem "$env:USERPROFILE\.cache\huggingface\hub\models--Systran--faster-whisper-small.en\snapshots\*\model.bin").FullName
+    function Restart-Engine {
+        Post "restart" @{} | Out-Null
+        Start-Sleep 3
+        Wait-For "the engine is back" 120 { param($s) $s.platform -eq "windows" } | Out-Null
+    }
+    [IO.File]::WriteAllText($bin, "cut")
+    Restart-Engine
+    Wait-For "a cut-off model file is downloaded again" 900 { param($s) $s.stt -like "ready*" } | Out-Null
+    if (-not (Select-String -Path $log -Pattern "is only 3 bytes" -Quiet)) { throw "the log doesn't say the model file was cut off" }
+    $held = [IO.File]::Open($bin, "Open", "Read", "None")
+    try {
+        Restart-Engine
+        Wait-For "a held model file is worked around" 900 { param($s) $s.stt -like "ready*" } | Out-Null
+    } finally { $held.Close() }
+    if (-not (Select-String -Path $log -Pattern "keeping a copy in" -Quiet)) { throw "the log doesn't say the model moved to DogMute's own folder" }
+    if (-not (Test-Path "$env:LOCALAPPDATA\DogMute\models\small.en\model.bin")) { throw "no copy of the model in DogMute's own folder" }
+    Remove-Item "$env:LOCALAPPDATA\DogMute\models" -Recurse -Force   # back to the shared copy for the rest of the checks
+
     Post "config" @{ path = "audio.target"; value = "all" } | Out-Null
     Wait-For "hearing every app's sound" 60 { param($s) $s.audio -eq "listening" } | Out-Null
 

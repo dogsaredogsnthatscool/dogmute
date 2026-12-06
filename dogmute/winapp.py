@@ -6,6 +6,7 @@ this starts it again, as systemd and launchd do elsewhere).
   DogMute.exe --engine        the engine alone (the tray runs this)
 """
 import ctypes
+import os
 import socket
 import subprocess
 import sys
@@ -58,6 +59,10 @@ class Tray:
     def open(self, *_):
         W.open_window(W.port())
 
+    def logs(self, *_):
+        """The folder with dogmute.log, tray.log and the mute log, for when someone asks what went wrong."""
+        os.startfile(W.state_dir())
+
     def quit(self, icon, *_):
         self.quitting = True
         if self.proc and self.proc.poll() is None:
@@ -82,15 +87,17 @@ def main():
     if "--engine" in sys.argv:
         from .__main__ import main as engine
         return engine()
-    W.state_dir().mkdir(parents=True, exist_ok=True)
-    if W.FROZEN:
-        sys.stdout = sys.stderr = open(W.state_dir() / "tray.log", "w", buffering=1, encoding="utf-8", errors="replace")
     kernel32 = ctypes.windll.kernel32
     mutex = kernel32.CreateMutexW(None, False, MUTEX)   # noqa: F841  (held until DogMute quits)
     if kernel32.GetLastError() == ALREADY_EXISTS:      # already running: just show it
         if "--background" not in sys.argv:
             W.open_window(W.port())
         return
+    W.state_dir().mkdir(parents=True, exist_ok=True)
+    if W.FROZEN:   # only the one DogMute that runs writes the log (a second start used to empty it)
+        log = W.state_dir() / "tray.log"   # kept across starts, so a crash loop is still in it afterwards
+        mode = "a" if log.exists() and log.stat().st_size < 1_000_000 else "w"
+        sys.stdout = sys.stderr = open(log, mode, buffering=1, encoding="utf-8", errors="replace")
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(W.APP_ID)
 
     import pystray
@@ -104,6 +111,7 @@ def main():
     icon = pystray.Icon("DogMute", image, "DogMute", menu=pystray.Menu(
         pystray.MenuItem("Open DogMute", tray.open, default=True),
         pystray.MenuItem("Restart DogMute", tray.restart),
+        pystray.MenuItem("Open the log folder", tray.logs),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Quit DogMute", tray.quit)))
     icon.run()

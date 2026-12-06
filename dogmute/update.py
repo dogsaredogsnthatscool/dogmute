@@ -9,6 +9,7 @@ GitHub, moves the checkout forward to it (only a fast-forward, and only when you
 Elsewhere (macOS, or Linux without the service) the page shows the command: ./install.sh --update.
 """
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -131,7 +132,7 @@ class Updates(threading.Thread):
             return
         try:
             n = latest()
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, http.client.HTTPException) as e:
             self.status = f"update check couldn't reach GitHub ({e})"[:120]
             return
         self.new = n if newer(n["version"], self.version) else None
@@ -219,7 +220,7 @@ class Updates(threading.Thread):
     def patch_now(self):
         try:
             self.patch()
-        except (OSError, RuntimeError) as e:
+        except (OSError, RuntimeError, http.client.HTTPException) as e:
             self._failed = (self.new or {}).get("version")
             self.status = f"update didn't install ({e})"[:160]
             print("update:", self.status, flush=True)

@@ -2,13 +2,18 @@
 Mac's GPU. Audio stays in memory; text is only checked against the word list and then dropped."""
 import importlib.util
 from difflib import SequenceMatcher
+import os
+from pathlib import Path
 import platform
+import shutil
 import sys
 import threading
 import time
+import traceback
 
 import numpy as np
 
+from . import heavy
 from .audio import RATE
 from .words import FUZZ_SINGLE, WordList, clean
 
@@ -27,6 +32,9 @@ MLX_REPOS = {"tiny.en": "mlx-community/whisper-tiny.en-mlx", "base.en": "mlx-com
 # beam search on the GPU: on real call clips greedy turbo missed 1 slur of 25 that beam 5 (and full large-v3) heard, for
 # ~10% more time; distil-large-v3 missed 5 (heard "Nicky", "Niggins", or nothing). The CPU stays greedy: it is slow enough.
 GPU_BEAM = 5
+MODEL_MIN = 1 << 20   # a model.bin under 1 MB is a cut-off file (the smallest model, tiny.en, is 75 MB)
+HELD_S = 15.0         # how long a model.bin that is there but won't open gets to come free (antivirus scanning it)
+MODEL_FILES = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"]
 
 
 def made_up(compression, no_speech, logprob):
@@ -61,6 +69,109 @@ class Passes:
         return t0, now
 
 
+def file_trouble(folder, wait=0.0):
+    """None when folder/model.bin opens and has a model's size, else why not. A file that is there but won't open
+    (antivirus still scanning the download, another program holding it) gets `wait` seconds to come free."""
+    f = Path(folder) / "model.bin"
+    end = time.monotonic() + wait
+    while True:
+        try:
+            with open(f, "rb") as h:
+                h.read(1 << 16)
+            size = f.stat().st_size
+            return None if size >= MODEL_MIN else f"{f} is only {size} bytes"
+        except FileNotFoundError as e:
+            return str(e)
+        except OSError as e:
+            if time.monotonic() >= end:
+                held = " (another program, such as antivirus, holds or blocks the file)" if isinstance(e, PermissionError) else ""
+                return f"{e}{held}"
+            time.sleep(1)
+
+
+def own_folder(name):
+    """DogMute's own place for a speech model, used when the shared Hugging Face cache can't be read."""
+    from .core import STATE
+    return STATE / "models" / name
+
+
+class ModelFiles(Exception):
+    """A model's files couldn't be got or read (no internet yet, a file another program holds): not the graphics card."""
+
+
+def model_folder(name, say=lambda text: None, fresh=False):
+    """The folder of the faster-whisper model `name`, with a model.bin that opens. It comes from the Hugging Face cache
+    and is downloaded on first use. A copy that can't be read (a cut-off file, antivirus or another program holding it:
+    ctranslate2 then fails with "Unable to open file 'model.bin'" at every start) is waited for, then downloaded again,
+    and as the last resort kept in DogMute's own folder. fresh: the copy on disk opened but didn't load: get a new one."""
+    with heavy:
+        import huggingface_hub
+        from faster_whisper import utils
+    own = own_folder(name)
+    if fresh:
+        shutil.rmtree(own, ignore_errors=True)
+    elif (own / "model.bin").exists() and file_trouble(own) is None:
+        return str(own)
+    try:
+        folder = utils.download_model(name, local_files_only=True)   # already here: no network needed to start
+    except Exception:  # noqa: BLE001  (not downloaded yet, or only part of it)
+        folder = None
+    if folder and not fresh:
+        why = file_trouble(folder, HELD_S)
+        if why is None:
+            return folder
+        print(f"stt: the {name} speech model on disk can't be used ({why}): downloading it again", flush=True)
+    stuck = False
+    if folder and Path(folder).parent.parent.name.startswith("models--"):   # the cache's folder for this one model
+        shutil.rmtree(Path(folder).parent.parent, ignore_errors=True)
+        stuck = os.path.lexists(Path(folder) / "model.bin")   # a held file can't be deleted, so not replaced either
+    repo = utils._MODELS.get(name, name)
+    why = "it can't be deleted"
+    if not folder and not fresh:
+        say(f"downloading {name} (first start only)")
+        try:
+            folder = utils.download_model(name)
+            why = file_trouble(folder, HELD_S)
+        except Exception as e:  # noqa: BLE001  (no internet, or a cache folder that can't be written)
+            why = str(e)
+    elif not stuck:   # a copy was there and was bad: trust nothing on disk (the hub reuses a stored file of the right size)
+        say(f"downloading {name} again")
+        try:
+            folder = huggingface_hub.snapshot_download(repo, allow_patterns=MODEL_FILES, tqdm_class=utils.disabled_tqdm,
+                                                       force_download=True)
+            why = file_trouble(folder, HELD_S)
+        except Exception as e:  # noqa: BLE001  (the cache itself is the trouble: a held file in it, no rights)
+            why = str(e)
+    if why is None:
+        return folder
+    say(f"downloading {name} again")
+    print(f"stt: the {name} speech model still can't be used ({why}): keeping a copy in {own}", flush=True)
+    shutil.rmtree(own, ignore_errors=True)
+    huggingface_hub.snapshot_download(repo, local_dir=str(own), allow_patterns=MODEL_FILES, tqdm_class=utils.disabled_tqdm,
+                                      force_download=True)
+    why = file_trouble(own, HELD_S)
+    if why:
+        raise OSError(f"the speech model can't be read: {why}")
+    return str(own)
+
+
+def files_error(e):
+    """ctranslate2's errors about the model's files (missing, cut off, the wrong format), not about the graphics card."""
+    return isinstance(e, ModelFiles) or any(k in str(e) for k in (
+        "Unable to open file", "model.bin", "model binary", "incomplete", "vocabulary", "tokenizer", "config.json"))
+
+
+def gpu_type():
+    """The number format for an NVIDIA card: float16 where the card is fast at it, else what it does support (a GTX 10xx
+    has no fast float16, and asking for it anyway is an error that used to send the whole model to the CPU)."""
+    import ctranslate2
+    try:
+        have = ctranslate2.get_supported_compute_types("cuda")
+    except Exception:  # noqa: BLE001  (no usable CUDA: the load itself says why)
+        return "int8_float16"
+    return next((t for t in ("int8_float16", "int8_float32", "int8", "float32") if t in have), "int8_float16")
+
+
 class Listener(threading.Thread):
     def __init__(self, core):
         super().__init__(daemon=True)
@@ -68,7 +179,12 @@ class Listener(threading.Thread):
         self.model = None
         self.name = None
         self.mlx = None          # the mlx-whisper model repo when speech runs on an Apple GPU
-        self.loaded = None
+        self.loaded = None       # the (model, threads, device) setting that is running; None until a load worked
+        self.tried = None        # ... that the last load was for
+        self.running = None      # what transcribes now: (model, "cuda" | "apple") or (model, "cpu", threads)
+        self.redone = set()      # models downloaded again this run because their files didn't load (once each)
+        self.last_err = None
+        self.retry_at, self.wait = 0.0, 0   # when a failed load is tried again, and the pause that led there
         self.latency_ms = None
         self.beam = 1
         self.status = "loading speech model"
@@ -77,44 +193,82 @@ class Listener(threading.Thread):
         self.plain, self.plain_probs, self.text = [], [], ""   # the last plain pass: words, their probabilities, as text
         self.recent_near, self.found = [], []
 
+    def _say(self, text):
+        self.status = text
+
+    def _open(self, name, **kw):
+        """The WhisperModel `name`, its files checked first. Files that open but don't load get one new download."""
+        with heavy:
+            from faster_whisper import WhisperModel
+        for fresh in (False, True):
+            try:
+                folder = model_folder(name, self._say, fresh)
+            except Exception as e:  # noqa: BLE001
+                raise ModelFiles(f"{name}: {e}") from e
+            self.status = f"loading {name}"
+            try:
+                return WhisperModel(folder, **kw)
+            except Exception as e:  # noqa: BLE001
+                if fresh or name in self.redone or not (kw.get("device") == "cpu" or files_error(e)):
+                    raise   # the graphics card's trouble (not the files'), or a new copy didn't load either
+                self.redone.add(name)
+                print(f"stt: the {name} speech model on disk didn't load ({e}): downloading it again", flush=True)
+
     def _load(self):
-        import ctranslate2
-        from faster_whisper import WhisperModel
+        """Load what Settings ask for. self.loaded is set only when that runs (or its planned stand-in: no graphics
+        card, so the CPU); when a model's files were the trouble it stays unset and run() tries again later."""
+        with heavy:
+            import ctranslate2
         c = self.core.cfg["stt"]
-        self.loaded = (c["model"], c["threads"], c["device"])
-        self.name = c["model"]   # what actually runs (the CPU swaps the big models for small.en)
-        self.mlx = None
+        want = (c["model"], c["threads"], c["device"])
         self.status = f"loading {c['model']}"
         if c["device"] != "cpu" and apple_gpu():
             try:
-                self.mlx = MLX_REPOS[c["model"]]
-                self._mlx(np.zeros(RATE, np.float32))   # loads the model and warms up Metal, in this thread (MLX wants that)
+                repo = MLX_REPOS[c["model"]]
+                self._mlx(np.zeros(RATE, np.float32), repo)   # loads the model and warms up Metal, in this thread (MLX wants that)
+                self.mlx, self.name, self.loaded, self.running = repo, c["model"], want, (c["model"], "apple")
                 self.status = f"ready ({c['model']}, Apple GPU)"
                 return
             except Exception as e:  # noqa: BLE001
-                self.mlx = None
                 print("stt: Apple GPU failed, using the CPU:", e, flush=True)
+        final = True
         gpu = c["device"] == "gpu" or (c["device"] == "auto" and ctranslate2.get_cuda_device_count() > 0)
-        try:
-            if gpu:
-                self.model = WhisperModel(c["model"], device="cuda", compute_type="int8_float16")
+        if gpu:
+            try:
+                model = self._open(c["model"], device="cuda", compute_type=gpu_type())
                 # a missing cuBLAS or cuDNN only shows on the first pass: find out now (Windows without the graphics card
                 # files, the Flatpak, which sees the NVIDIA driver but has no CUDA libraries)
-                list(self.model.transcribe(np.zeros(RATE, np.float32), language="en")[0])
-                self.beam = GPU_BEAM
+                list(model.transcribe(np.zeros(RATE, np.float32), language="en")[0])
+                self.model, self.mlx, self.name, self.beam, self.loaded = model, None, c["model"], GPU_BEAM, want
+                self.running = (c["model"], "cuda")
                 self.status = f"ready ({c['model']}, GPU)"
                 return
-        except Exception as e:  # noqa: BLE001  (no GPU / out of memory: the CPU instead)
-            print("stt: GPU failed, using the CPU:", e, flush=True)
-        name = self.name = c["model"] if c["model"].endswith(".en") else "small.en"   # the big models are too slow on a CPU
-        self.model = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=c["threads"])
-        self.beam = 1
+            except Exception as e:  # noqa: BLE001  (no GPU / out of memory: the CPU instead)
+                if files_error(e):   # the model's files, not the card: the CPU for now only
+                    final = False
+                    print(f"stt: the {c['model']} speech model isn't usable yet, using the CPU for now:", e, flush=True)
+                else:
+                    print("stt: GPU failed, using the CPU:", e, flush=True)
+        name = c["model"] if c["model"].endswith(".en") else "small.en"   # the big models are too slow on a CPU
+        if self.running != (name, "cpu", c["threads"]):   # (when the big model is tried again, the stand-in already runs)
+            model = self._open(name, device="cpu", compute_type="int8", cpu_threads=c["threads"])
+            self.model, self.mlx, self.name, self.beam, self.running = model, None, name, 1, (name, "cpu", c["threads"])
+        self.loaded = want if final else None
         self.status = f"ready ({name}, CPU)"
 
-    def _mlx(self, x):
+    def _failed(self, e):
+        """A load that didn't work: on the page (the status), and once per reason in the log."""
+        still = f" (still using {self.name})" if self.model is not None or self.mlx else ""
+        self.status = f"speech model failed: {e}"[:200] + still
+        if str(e) != self.last_err:
+            self.last_err = str(e)
+            print("stt: the speech model didn't load, trying again in a moment:", e, flush=True)
+            traceback.print_exc()
+
+    def _mlx(self, x, repo=None):
         import mlx_whisper
         # verbose=None: mlx-whisper prints nothing (True would print what people said)
-        return mlx_whisper.transcribe(x, path_or_hf_repo=self.mlx, language="en", word_timestamps=True, temperature=0.0,
+        return mlx_whisper.transcribe(x, path_or_hf_repo=repo or self.mlx, language="en", word_timestamps=True, temperature=0.0,
                                       condition_on_previous_text=False, verbose=None)
 
     def transcribe(self, x, t0):
@@ -240,23 +394,31 @@ class Listener(threading.Thread):
         self.votes = [c for c in self.votes if c["done"]]
         return out
 
-    def run(self):
+    def keep_loaded(self, clock=time.monotonic):
+        """Load the model at the start and when Settings change. A load that failed (no internet for the first download,
+        a model file another program holds) is tried again: 10 s after it ended at first, then up to 5 minutes apart.
+        Until then the model that was running, if any, keeps running."""
+        c = self.core.cfg["stt"]
+        want = (c["model"], c["threads"], c["device"])
+        if want == self.loaded or (want == self.tried and clock() < self.retry_at):
+            return
+        if want != self.tried:   # a new choice: no pause carried over from the last one
+            self.wait, self.last_err = 0, None
+        self.tried = want
         try:
             self._load()
-        except Exception as e:
-            self.status = f"speech model failed: {e}"
-            return
+        except Exception as e:  # noqa: BLE001
+            self._failed(e)
+        self.wait = 0 if self.loaded == want else min(max(2 * self.wait, 10), 300)
+        self.retry_at = clock() + self.wait   # a load can take minutes (a download): count from its end
+
+    def run(self):
         sched = Passes()
         while True:
             time.sleep(0.1)
-            c = self.core.cfg["stt"]
-            if (c["model"], c["threads"], c["device"]) != self.loaded:
-                try:
-                    self._load()
-                except Exception as e:
-                    self.status = f"speech model failed: {e}"
-                    time.sleep(5)
-                    continue
+            self.keep_loaded()
+            if self.model is None and not self.mlx:   # nothing to listen with yet
+                continue
             if not self.core.cfg["slurs"]["enabled"]:
                 sched.seg_start = None
                 continue

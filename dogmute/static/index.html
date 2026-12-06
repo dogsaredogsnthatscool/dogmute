@@ -514,6 +514,7 @@ function wizard(s) {
   // 5: test word
   const t = w.test;
   $("wz5Msg").innerHTML = t.heard ? `<span class="wz-ok">Heard “kangaroo” from ${esc(t.heard)}.</span> DogMute is working. Press Finish setup.`
+    : !s.stt.startsWith("ready") ? `The speech model isn't ready yet (<b>${esc(s.stt)}</b>). The check works once it is.`
     : t.on ? "<b>Listening for “kangaroo”…</b> Ask someone in your call to say it clearly. Nobody gets muted during the check."
     : "Join a voice call with someone, press <b>Start the check</b>, and ask them to say <b>“kangaroo”</b>. Nobody gets muted during the check.";
   $("wz5Go").textContent = t.on ? "Stop the check" : t.heard ? "Check again" : "Start the check";
@@ -541,6 +542,8 @@ function statusLine(s) {
   if (s.state === "waiting for Discord") return ["Waiting for Discord to open", "warn"];
   if (s.state.startsWith("error")) return [s.state, "bad"];
   if (s.state !== "connected") return [s.state, "warn"];
+  if (s.stt.startsWith("speech model failed") && !s.stt.includes("still using")) return ["Can't hear words yet: the speech model didn't load (see the bottom line)", "bad"];
+  if (s.stt.startsWith("downloading")) return ["Getting the speech model (first start only)", "warn"];
   if (s.test_mode) return [s.channel ? `Test mode · #${s.channel.name}` : "Test mode · not in a call", "warn"];
   return [s.channel ? `Guarding #${s.channel.name}` : "On · not in a call", ""];
 }

@@ -11,6 +11,7 @@ import time
 
 import numpy as np
 
+from . import heavy
 from .audio import RATE
 
 STEP_S = 0.5         # a new chunk this often ...
@@ -93,8 +94,9 @@ class Diarizer:
 
     def _load_vad(self):
         try:
-            from faster_whisper.vad import get_vad_model
-            self.vad = get_vad_model()
+            with heavy:   # the speech thread may be importing faster_whisper right now (see dogmute/__init__.py)
+                from faster_whisper.vad import get_vad_model
+                self.vad = get_vad_model()   # (imports onnxruntime on its way)
         except Exception as e:  # noqa: BLE001
             self.status = f"off ({e})"[:120]
             self.vad = False

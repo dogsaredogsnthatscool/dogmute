@@ -5,6 +5,8 @@ import threading
 
 import numpy as np
 
+from . import heavy
+
 REPO, FILE = "Wespeaker/wespeaker-voxceleb-resnet34-LM", "voxceleb_resnet34_LM.onnx"
 RATE = 16000
 MAX_SHOTS = 30       # embeddings kept per person (newest win)
@@ -52,14 +54,16 @@ class Voices:
 
     def load(self):
         try:
-            import onnxruntime as ort
-            from huggingface_hub import hf_hub_download
+            with heavy:
+                import onnxruntime as ort
+                from huggingface_hub import hf_hub_download
             o = ort.SessionOptions()
             o.intra_op_num_threads = 2
             self.sess = ort.InferenceSession(hf_hub_download(REPO, FILE), o, providers=["CPUExecutionProvider"])
             self.status = "ready"
         except Exception as e:  # noqa: BLE001  (no voice matching = the old timing-only behaviour)
             self.status = f"off ({e})"[:120]
+            print("voices: the voice-matching model didn't load:", e, flush=True)
 
     def embed(self, x):
         if self.sess is None:

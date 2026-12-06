@@ -324,8 +324,15 @@ class Capture(threading.Thread):
             if MAC and not self.asked:
                 args, self.asked = args + ["--ask"], True
             self.status = WAITING if not target else f"waiting for sound from {target.partition(':')[2] or 'every app'}"
-            self.proc = subprocess.Popen([str(HELPER), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
-                                         creationflags=NO_WINDOW)
+            try:
+                self.proc = subprocess.Popen([str(HELPER), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                             bufsize=0, creationflags=NO_WINDOW)
+            except OSError as e:   # antivirus or Windows itself refused to start it: say so, and keep trying
+                said, self.status = self.status, f"the sound helper was blocked ({e}): allow {HELPER.name} in your antivirus"[:160]
+                if said != self.status:   # once in the log, not every 10 s
+                    print("audio:", self.status, flush=True)
+                time.sleep(10)
+                continue
             try:
                 self._read(first="listening")
             finally:
