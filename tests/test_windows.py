@@ -1,6 +1,7 @@
 """The Windows paths. The first half runs on any OS; the rest needs Windows: Discord's named pipe, and (with
 DOGMUTE_WIN_AUDIO=1 and a sound device, as the GitHub check sets up) speech heard through bin/dogmute-listen.exe."""
 import asyncio
+import concurrent.futures
 import itertools
 import json
 import os
@@ -199,15 +200,21 @@ def test_one_program_is_heard_and_not_the_other(tmp_path):
 
 @needs_sound
 def test_every_apps_sound_hears_both(tmp_path):
+    names = json.loads(subprocess.run([str(audio.HELPER), "list"], capture_output=True, timeout=20).stdout)["devices"]
     a = _speak(tmp_path, "kangaroo.", 2000)
     b = _speak(tmp_path, "elephant.", 4500)
     try:
         _go(tmp_path, a, b)
-        x, err = _listen(["all"], 9)
+        with concurrent.futures.ThreadPoolExecutor() as pool:   # each output on its own too: it shows where the words went
+            each = {n: pool.submit(_listen, ["device", n], 9) for n in names}
+            x, err = _listen(["all"], 9)
+            each = {n: f.result()[0] for n, f in each.items()}
     finally:
         a.wait(30)
         b.wait(30)
     print("loudness per second:", _loud(x))
+    for n, y in each.items():
+        print("  on", n, ":", _loud(y))
     heard = _words(x)
     print("heard:", heard)
     assert "kangaroo" in heard and "elephant" in heard
