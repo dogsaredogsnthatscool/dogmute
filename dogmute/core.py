@@ -459,24 +459,6 @@ class Core:
             if uid in self.members:
                 self.members[uid]["mute"] = on
 
-    async def toggle_deafen(self):
-        """Your own mute + deafen in Discord, both on or both off (for a hardware or stream-deck button). Returns the new state."""
-        if not self.rpc:
-            raise ConnectionError("not connected to Discord")
-        on = not (await self.rpc.cmd("GET_VOICE_SETTINGS")).get("deaf")
-        await self.rpc.cmd("SET_VOICE_SETTINGS", {"deaf": on, "mute": on})
-        self.add_log("deafened" if on else "undeafened", None, "you", "by the button")
-        return on
-
-    async def set_self_mute(self, on):
-        """Your own Discord mic muted or not (for another app that needs your mic quiet). Returns what it was."""
-        if not self.rpc:
-            raise ConnectionError("not connected to Discord")
-        was = bool((await self.rpc.cmd("GET_VOICE_SETTINGS")).get("mute"))
-        if was != on:
-            await self.rpc.cmd("SET_VOICE_SETTINGS", {"mute": on})
-        return was
-
     async def unmute(self, uid, why="you"):
         await self.set_mute(uid, False)
         self.ours.pop(uid, None)
@@ -750,13 +732,12 @@ class Core:
     def snapshot(self):
         with self.lock:
             people = [{"id": uid, **m, "mute": uid in self.muted_ids, "friend": uid in self.cfg["friends"],
-                       "ours": uid in self.ours, "level": self.levels.get(uid), "voice": self.voices.known(uid)}
+                       "level": self.levels.get(uid), "voice": self.voices.known(uid)}
                       for uid, m in self.members.items() if uid != (self.me or {}).get("id")]
         return {"state": self.state, "me": (self.me or {}).get("username"), "channel": self.channel,
                 "people": people, "log": list(self.log)[-60:][::-1],
                 "test_mode": self.cfg["test_mode"], "auto_unmute_min": self.cfg["auto_unmute_min"],
                 "audio": self.capture.status, "camera": self.killcam.status, "stt": self.listener.status, "stt_ms": self.listener.latency_ms,
-                "lag_ms": round(self.lag * 1000), "lag_n": len(self._lags),
                 "voices": self.voices.status, "voices_known": sum(self.voices.known(u) for u in self.members),
                 "friends": self.cfg["friends"], "has_creds": bool(self.creds.get("client_id")), "setup": self.setup_view(),
                 "hook": self.hook.status if self.cfg["hook"]["enabled"] and self.cfg["hook"]["url"] else "off",

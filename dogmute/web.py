@@ -110,10 +110,6 @@ def serve(core):
             elif path == "/api/mute":
                 run(core.set_mute(uid, True))
                 core.add_log("muted", uid, core.name(uid), "by you")
-            elif path == "/api/deafen":   # your own mute + deafen, toggled (for a hardware or stream-deck button): {"deaf": now}
-                return {"deaf": run(core.toggle_deafen())}
-            elif path == "/api/selfmute":   # your own mic muted or not (for another app or button): {"was": muted before}
-                return {"was": run(core.set_self_mute(bool(d.get("mute", True))))}
             elif path == "/api/friend":
                 if d.get("on"):
                     core.cfg["friends"][uid] = core.name(uid)

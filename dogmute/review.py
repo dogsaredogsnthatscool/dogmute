@@ -1,5 +1,5 @@
 """Review queue: when the model is unsure, ask on the desktop (and on the page) instead of muting, and keep every case
-(text, a short clip, your answer) as a labelled set for training and evals. Confident mutes get an item too, no question."""
+(text, a short clip, your answer) as a labelled set, to check detection later. Confident mutes get an item too, no question."""
 import collections
 import datetime
 import json

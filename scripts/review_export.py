@@ -1,7 +1,7 @@
 """Turn the review queue (items.jsonl + clips in the state dir) into a labelled set, or just print what's there.
 
   python scripts/review_export.py                      # stats
-  python scripts/review_export.py --out DIR            # DIR/clips/*.wav + manifest.jsonl + manifest.csv, for scripts/eval_stt.py --real DIR
+  python scripts/review_export.py --out DIR            # DIR/clips/*.wav + manifest.jsonl + manifest.csv
 
 Labels: "correct" / "wrong" (a "who" case answered with a person is correct, with `who` = their id; "Nobody" is wrong).
 Only answers a person gave count (a button on the page or in a notification): a mute nobody undid, or an unmute, says

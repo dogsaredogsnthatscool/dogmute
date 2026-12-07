@@ -13,9 +13,9 @@ ROOT = Path(__file__).resolve().parent.parent
 PORT = 18870
 SCENE = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "dogmute-scene"
 
-PEOPLE = [{"id": "1", "name": "Sam", "mute": False, "bot": False, "talking": True, "friend": True, "ours": False, "level": -24.0, "voice": True},
-          {"id": "2", "name": "Alex", "mute": False, "bot": False, "talking": False, "friend": False, "ours": False, "level": -31.0, "voice": True},
-          {"id": "3", "name": "Rando123", "mute": True, "bot": False, "talking": False, "friend": False, "ours": True, "level": -3.0, "voice": False}]
+PEOPLE = [{"id": "1", "name": "Sam", "mute": False, "bot": False, "talking": True, "friend": True, "level": -24.0, "voice": True},
+          {"id": "2", "name": "Alex", "mute": False, "bot": False, "talking": False, "friend": False, "level": -31.0, "voice": True},
+          {"id": "3", "name": "Rando123", "mute": True, "bot": False, "talking": False, "friend": False, "level": -3.0, "voice": False}]
 LOG = [{"t": "2026-10-20T21:14:09", "action": "muted", "user_id": "3", "name": "Rando123", "reason": "earrape (-4 dBFS)"},
        {"t": "2026-10-20T21:02:51", "action": "unclear", "user_id": None, "name": "Sam, Alex", "candidates": ["1", "2"],
         "reason": 'said "k*******", couldn\'t tell who (several talking)'}]

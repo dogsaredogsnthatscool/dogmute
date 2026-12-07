@@ -65,23 +65,20 @@
   li.done .wz-num { background: #0c2a17; color: var(--acid); }
   li.done .wz-num svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: square; }
   li.done .wz-title { color: var(--text); }
-  .wz-done-note { color: var(--acid); font-weight: 400; margin-left: 4px; font-size: 12px; }
   .wz-err { padding: 8px 10px; border: 1px solid var(--hot); background: #ff2e8814; color: #ffd3e6; }
   .wz-wait { color: var(--warn); font: 16px/1 var(--pix); letter-spacing: 1px; }
   .wz-ok { color: var(--acid); }
   #wzSrc { max-width: 100%; }
   @media (max-width: 420px) { .wz-body { padding-left: 0; } }
-  ol.steps { margin: 0 0 12px; padding-left: 20px; line-height: 1.55; }
-  ol.steps code, .hint code { font: 15px var(--pix); color: var(--lcd); }
+  .hint code { font: 15px var(--pix); color: var(--lcd); }
   label.field { display: grid; gap: 3px; margin-bottom: 8px; }
   label.field input { width: 100%; }
   fieldset { border: 2px groove var(--hi); margin: 0 0 12px; padding: 4px 10px 8px; min-width: 0; }
   legend { padding: 0 4px; font-weight: 700; }
   .set { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); }
   legend + .set { border-top: 0; }
-  .set label, label.set { display: block; font-weight: 700; }
-  .set small, label.set small { display: block; font-weight: 400; color: var(--dim); font-size: 12px; line-height: 1.4; margin-top: 2px; max-width: 52ch; }
-  label.set.wide { grid-template-columns: 1fr; }
+  .set label { display: block; font-weight: 700; }
+  .set small { display: block; font-weight: 400; color: var(--dim); font-size: 12px; line-height: 1.4; margin-top: 2px; max-width: 52ch; }
   .ctl { display: inline-flex; align-items: center; gap: 6px; justify-self: end; }
   .ctl input[type=number] { width: 8ch; text-align: right; font-variant-numeric: tabular-nums; }
   .ctl i { font-style: normal; color: var(--dim); font-size: 12px; min-width: 3ch; }
@@ -119,7 +116,7 @@
   .rules > li > .rl-main { grid-area: main; min-width: 0; }
   .rules > li > .rl-act { grid-area: act; min-height: 24px; }
   .rules > li > .rl-del { grid-area: del; }
-  .rules > li.off .rl-main > :not(.rl-gone) { opacity: .45; }
+  .rules > li.off .rl-main > * { opacity: .45; }
   .rl-title { display: block; font-weight: 700; padding-top: 1px; }
   input.rl-name { width: min(30ch, 100%); color: var(--text); font-weight: 700; }
   .rl-help { display: block; color: var(--dim); font-size: 12px; line-height: 1.4; margin-top: 3px; max-width: 58ch; }
@@ -267,7 +264,7 @@
 <section class="win">
   <div class="wt"><span class="grow">Review</span><span class="count" id="nReview"></span></div>
   <div class="wb flush"><ul class="list rv" id="review"></ul>
-    <p class="hint win-note" id="reviewNote" hidden>An answer mutes only while the pop-up is still up (<span id="rvSecs">30</span> s). After that it only saves your label for the training set.</p></div>
+    <p class="hint win-note" id="reviewNote" hidden>An answer mutes only while the pop-up is still up (<span id="rvSecs">30</span> s). After that it only saves your label.</p></div>
 </section>
 
 <section class="win">
@@ -423,7 +420,7 @@
           <span class="ctl"><input id="s-rv-max" type="number" step="1" data-path="review.max_per_min"><i>/min</i></span></div>
         <div class="set"><label for="s-rv-to">A yes mutes for<small>This long after the question. Later answers only label.</small></label>
           <span class="ctl"><input id="s-rv-to" type="number" step="5" data-path="review.ask_timeout_s"><i>s</i></span></div>
-        <div class="set"><label for="s-rv-clips">Save audio clips<small>About 3 s around each case, for training and evals. Clips hold other people's voices and stay on this computer, in DogMute's data folder. Off: text only.</small></label>
+        <div class="set"><label for="s-rv-clips">Save audio clips<small>About 3 s around each case, to play back in the Review list and to check detection later. Clips hold other people's voices and stay on this computer, in DogMute's data folder. Off: text only.</small></label>
           <span class="ctl"><input id="s-rv-clips" type="checkbox" data-path="review.clips"></span></div>
         <div class="set"><label for="s-rv-days">Keep cases<small>Older cases and clips are deleted.</small></label>
           <span class="ctl"><input id="s-rv-days" type="number" step="1" data-path="review.keep_days"><i>days</i></span></div>
