@@ -1,6 +1,7 @@
 """The Windows paths. The first half runs on any OS; the rest needs Windows: Discord's named pipe, and (with
 DOGMUTE_WIN_AUDIO=1 and a sound device, as the GitHub check sets up) speech heard through bin/dogmute-listen.exe."""
 import asyncio
+import itertools
 import json
 import os
 import struct
@@ -106,14 +107,40 @@ def test_rpc_over_a_named_pipe():
     assert seen[0] == (rpc.OP_HANDSHAKE, {"v": 1, "client_id": "123"})   # then our goodbye (OP_CLOSE)
 
 
-SAY = ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-       "$s.Rate = -2; Start-Sleep -Milliseconds {wait}; $s.Speak('{text}'); Start-Sleep 8")   # stays open, like Discord
+# A program that says a text. It loads first and says so (the `ready` file), then waits for the `go` file: PowerShell and
+# the speech engine load in 1 s on one machine and in 6 s on another, and the words must fall inside the time a test listens.
+SAY = ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = -2; "
+       "New-Item -ItemType File '{ready}' | Out-Null; while (-not (Test-Path '{go}')) {{ Start-Sleep -Milliseconds 20 }}; "
+       "Start-Sleep -Milliseconds {wait}; $s.Speak('{text}'); Start-Sleep 8")   # stays open, like Discord
 needs_sound = pytest.mark.skipif(not (WIN and os.environ.get("DOGMUTE_WIN_AUDIO") and audio.HELPER.exists()),
                                  reason="needs Windows, a sound device and bin/dogmute-listen.exe")
 
 
-def _speak(text, wait_ms):
-    return subprocess.Popen(["powershell.exe", "-NoProfile", "-Command", SAY.format(text=text, wait=wait_ms)])
+_talker = itertools.count()
+
+
+def _speak(tmp, text, wait_ms):
+    """Start a program that says `text` `wait_ms` after _go()."""
+    ready = tmp / f"ready{next(_talker)}"
+    p = subprocess.Popen(["powershell.exe", "-NoProfile", "-Command",
+                          SAY.format(text=text, wait=wait_ms, ready=ready, go=tmp / "go")])
+    p.ready = ready
+    return p
+
+
+def _go(tmp, *talkers):
+    """Wait until every talker has loaded, then start their clocks together."""
+    t = time.monotonic()
+    while not all(p.ready.exists() for p in talkers):
+        assert time.monotonic() - t < 90, "the speech programs didn't load"
+        time.sleep(0.05)
+    print("speech programs loaded in %.1f s" % (time.monotonic() - t))
+    (tmp / "go").write_text("")
+
+
+def _loud(x):
+    """Loudness per second, for the test output: it shows when the words came, or that none did."""
+    return " ".join("%.3f" % float(np.sqrt(np.mean(x[i:i + audio.RATE] ** 2))) for i in range(0, len(x), audio.RATE))
 
 
 def _listen(args, seconds):
@@ -147,16 +174,17 @@ def test_helper_lists_programs_and_devices():
 
 
 @needs_sound
-def test_one_program_is_heard_and_not_the_other():
+def test_one_program_is_heard_and_not_the_other(tmp_path):
     """What DogMute relies on: listening to one program (Discord) hears it, and not another one playing too."""
-    a = _speak("kangaroo. The word is kangaroo.", 1500)
-    b = _speak("elephant. The word is elephant.", 6000)
+    a = _speak(tmp_path, "kangaroo. The word is kangaroo.", 2000)
+    b = _speak(tmp_path, "elephant. The word is elephant.", 6000)
     try:
-        time.sleep(0.5)
+        _go(tmp_path, a, b)
         x, err = _listen(["pid", str(a.pid)], 10)
     finally:
         a.wait(30)
         b.wait(30)
+    print("loudness per second:", _loud(x))
     assert len(x) >= 9 * audio.RATE, err
     assert float(np.sqrt(np.mean(x ** 2))) > 1e-3, "silence"
     heard = _words(x)
@@ -165,14 +193,16 @@ def test_one_program_is_heard_and_not_the_other():
 
 
 @needs_sound
-def test_every_apps_sound_hears_both():
-    a = _speak("kangaroo.", 1000)
-    b = _speak("elephant.", 3500)
+def test_every_apps_sound_hears_both(tmp_path):
+    a = _speak(tmp_path, "kangaroo.", 2000)
+    b = _speak(tmp_path, "elephant.", 4500)
     try:
-        x, err = _listen(["all"], 7)
+        _go(tmp_path, a, b)
+        x, err = _listen(["all"], 9)
     finally:
         a.wait(30)
         b.wait(30)
+    print("loudness per second:", _loud(x))
     heard = _words(x)
     print("heard:", heard)
     assert "kangaroo" in heard and "elephant" in heard
