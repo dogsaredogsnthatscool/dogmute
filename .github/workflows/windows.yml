@@ -29,7 +29,7 @@ jobs:
               "$($matches[1])=$($matches[2])" >> $env:GITHUB_ENV
             }
           }
-      - uses: LABSN/sound-ci-helpers@v1
+      - uses: LABSN/sound-ci-helpers@d08c889a7bba7d9b1b059f8f76dac4672ea3a9cf   # VB-Cable pack 43. Later commits install pack 46, whose default speakers have a silent loopback here
       - name: OBS Studio (its virtual camera is what Discord picks)
         run: choco install obs-studio -y --no-progress
       - name: Sound helper
@@ -64,7 +64,7 @@ jobs:
               "$($matches[1])=$($matches[2])" >> $env:GITHUB_ENV
             }
           }
-      - uses: LABSN/sound-ci-helpers@v1
+      - uses: LABSN/sound-ci-helpers@d08c889a7bba7d9b1b059f8f76dac4672ea3a9cf   # VB-Cable pack 43. Later commits install pack 46, whose default speakers have a silent loopback here
       - name: Inno Setup
         run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
       - name: Build
