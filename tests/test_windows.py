@@ -107,6 +107,11 @@ def test_rpc_over_a_named_pipe():
     assert seen[0] == (rpc.OP_HANDSHAKE, {"v": 1, "client_id": "123"})   # then our goodbye (OP_CLOSE)
 
 
+def test_the_page_window_fits_the_screen():
+    w, h = map(int, windows._window_size().split(","))
+    assert w == 580 and 480 <= h <= 900
+
+
 # A program that says a text. It loads first and says so (the `ready` file), then waits for the `go` file: PowerShell and
 # the speech engine load in 1 s on one machine and in 6 s on another, and the words must fall inside the time a test listens.
 SAY = ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = -2; "

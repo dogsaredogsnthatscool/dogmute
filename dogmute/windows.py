@@ -105,11 +105,24 @@ def _edge():
     return None
 
 
+def _window_size():
+    """580 x 900, or less tall on a small screen (a 1366 x 768 laptop): the status line at the bottom must stay on screen."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        area = wintypes.RECT()
+        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(area), 0)   # SPI_GETWORKAREA: the screen without the taskbar
+        tall = (area.bottom - area.top) * 96 // (ctypes.windll.user32.GetDpiForSystem() or 96)   # Edge counts in 96 dpi pixels
+        return f"580,{max(480, min(900, tall - 20))}" if tall > 0 else "580,900"
+    except Exception:  # noqa: BLE001  (no such call on this Windows: the usual size)
+        return "580,900"
+
+
 def open_window(port):
     """The page in a window of its own (Edge's app mode, which every Windows 10 and 11 has), else the browser."""
     url = f"http://127.0.0.1:{port}/"
     edge = _edge()
     if edge:
-        subprocess.Popen([edge, f"--app={url}", "--window-size=580,900"])
+        subprocess.Popen([edge, f"--app={url}", f"--window-size={_window_size()}"])
     else:
         os.startfile(url)

@@ -30,8 +30,10 @@ All of them need the **Discord desktop app** (not Discord in a browser). Every r
 Windows 10 version 2004 or newer, or Windows 11 (64-bit). No admin rights, no Python, no driver.
 
 1. Open the **Discord desktop app** and log in.
-2. Download [**`DogMute-Setup.exe`**](https://github.com/dogsaredogsnthatscool/dogmute/releases/latest/download/DogMute-Setup.exe) and run it. The installer isn't code-signed, so Windows may say *"Windows protected your PC"*: click
-   **More info → Run anyway**.
+2. Download [**`DogMute-Setup.exe`**](https://github.com/dogsaredogsnthatscool/dogmute/releases/latest/download/DogMute-Setup.exe) and run it. The installer isn't code-signed, so you may get two warnings:
+   - Edge may say *"DogMute-Setup.exe isn't commonly downloaded"*. In the **Downloads** box, point at the file, click
+     **… → Keep**, then the arrow next to **Delete → Keep anyway**. Then click **Open file**.
+   - Windows may say *"Windows protected your PC"*: click **More info → Run anyway**.
 3. Got an NVIDIA graphics card? Leave **Use my NVIDIA graphics card** ticked: it downloads NVIDIA's speech libraries once
    (about 1.2 GB), so speech runs on the card and you can pick the most accurate model, `large-v3-turbo`, under
    **Settings → Words → Speech model**. The default model is `small.en`, which runs on any computer.
